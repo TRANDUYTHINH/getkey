@@ -1,0 +1,379 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>GetKey Client TDT</title>
+  <style>
+    :root{--bg:#0b1220;--card:#0c1426;--muted:#9aa4b2;--accent:#7dd3fc}
+    *{box-sizing:border-box;font-family:Inter,system-ui,Arial;margin:0}
+    body{min-height:100vh;background:linear-gradient(180deg,#071224 0%,#071a2a 100%);color:#e6eef6;display:flex;align-items:center;justify-content:center;padding:24px}
+    .card{width:100%;max-width:760px;background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));border:1px solid rgba(255,255,255,0.04);padding:28px;border-radius:14px;box-shadow:0 8px 30px rgba(2,6,23,0.6)}
+    h1{font-size:20px;margin-bottom:6px}
+    p.lead{color:var(--muted);margin-bottom:18px}
+    .btn{display:inline-flex;align-items:center;gap:8px;background:var(--accent);color:#042027;border:none;border-radius:10px;font-weight:700;padding:12px 16px;cursor:pointer}
+    .btn.secondary{background:transparent;color:var(--muted);border:1px solid rgba(255,255,255,0.08)}
+    .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+    .keybox{margin-top:18px;padding:16px;border-radius:10px;background:linear-gradient(90deg, rgba(29,78,216,0.08), rgba(14,165,233,0.04));border:1px dashed rgba(124,58,237,0.12)}
+    .key{font-family:monospace;font-size:20px;letter-spacing:2px;margin-bottom:6px}
+    .muted{color:var(--muted)}
+    .small{font-size:13px}
+    .center{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px 8px}
+    .pill{display:inline-block;padding:6px 10px;border-radius:999px;border:1px solid rgba(255,255,255,0.08);color:var(--muted);font-size:12px}
+    code{background:rgba(255,255,255,0.06);padding:2px 6px;border-radius:6px}
+  </style>
+</head>
+<body>
+  <div class="card" id="app">
+    <!-- Chế độ mặc định: hướng dẫn + nút 'Vượt link' (dùng link share) -->
+    <section id="homeView">
+      <h1>GetKey Client TDT</h1>
+      <p class="lead">Click <strong>Bypass link</strong> → The system takes you to the intermediate page → automatically returns to the GetKey page and <strong>Show key</strong>. Key TDT will expire in <strong>2 days</strong>, then you will need to bypass again.</p>
+      <div class="center">
+        <a id="shareLink" class="btn" href="#go">Bypass link</a>
+          <button id="joinDiscord" class="btn">Please Join Discord</button>
+          <button id="joinDiscord1" class="btn">Please Join Discord 2</button>
+        <div id="status" class="muted small">Chưa Bypass link</div>
+            <div class="muted small">Link to share with users: <code id="https://work.ink/270Y/pc43ejow"></code></div>
+      </div>
+      <div id="keyArea" class="keybox" style="display:none">
+        <div class="key" id="keyValue">—</div>
+        <div class="small muted" id="countdown">TDT Key valid for: 2 days</div>
+        <div class="small muted" style="margin-top:8px">After 2 days, you will need to bypass the link again to get a new key.</div>
+      </div>
+      <hr style="margin:18px 0;border:none;border-top:1px solid rgba(255,255,255,0.06)" />
+      <p class="small muted">TDT Client is created by Vietnamese people and we just want everyone to have a good experience and not need to get keys constantly.</p>
+    </section>
+
+    <!-- Trang trung gian /go: tự mở link và sau vài giây quay lại -->
+    <section id="goView" style="display:none">
+      <div class="center">
+        <span class="pill">Performing link bypass…</span>
+        <div class="muted">We have opened the link in a new tab. You can interact there. The page will automatically redirect to GetKey in <span id="goCountdown">60</span>s.</div>
+        <button id="backNow" class="btn secondary">Về GetKey ngay</button>
+      </div>
+    </section>
+  </div>
+
+<script>
+// ====== CẤU HÌNH ======
+// Link cần mở khi người dùng bấm "Vượt link" (ví dụ link rút gọn/advertiser)
+const TARGET_LINK = 'https://work.ink/270Y/pc43ejow';
+// Thời lượng key hoạt động (ms)
+const KEY_DURATION = 2 * 24 * 60 * 60 * 1000; // 2 ngày
+// IP service để lấy IP người dùng
+const IP_SERVICE_URL = 'https://api.ipify.org?format=json';
+// Thời gian ở trang trung gian trước khi trở lại (giây)
+const GO_DELAY_SEC = 60;
+
+// ====== PHẦN TỬ ======
+const homeView = document.getElementById('homeView');
+const goView = document.getElementById('goView');
+const shareUrlEl = document.getElementById('shareUrl');
+const statusEl = document.getElementById('status');
+const keyArea = document.getElementById('keyArea');
+const keyValue = document.getElementById('keyValue');
+const countdownEl = document.getElementById('countdown');
+const copyShareBtn = document.getElementById('copyShare');
+const backNowBtn = document.getElementById('backNow');
+const goCountdown = document.getElementById('goCountdown');
+const joinDiscordBtn = () => document.getElementById('joinDiscord');
+const discordStatusEl = () => document.getElementById('discordStatus');
+const joinDiscordBtn1 = () => document.getElementById('joinDiscord1');
+const discordStatusEl1 = () => document.getElementById('discordStatus1');
+
+let timer = null, goTimer = null;
+
+// ====== TIỆN ÍCH ======
+const now = ()=> Date.now();
+const setStatus = (t)=> statusEl.textContent = t;
+function genKey(){
+  const chars = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  // produce 16 random chars and format as 4 groups of 4, with TDT- prefix
+  let out = '';
+  for(let i=0;i<16;i++) out += chars[Math.floor(Math.random()*chars.length)];
+  const groups = out.match(/.{1,4}/g).join('-');
+  return 'TDT-' + groups;
+}
+function qs(name){ return new URLSearchParams(location.search).get(name); }
+function setRoute(r){ history.replaceState(null,'', location.pathname + r); }
+
+// ====== DISCORD ======
+const DISCORD_INVITE = 'https://discord.gg/sndnHgH9Ck'; // <- replace with real invite
+function markDiscordJoined(){ sessionStorage.setItem('getkey_discord_joined','1'); }
+function clearDiscordJoined(){ sessionStorage.removeItem('getkey_discord_joined'); }
+function hasJoinedDiscord(){ return !!sessionStorage.getItem('getkey_discord_joined'); }
+
+const DISCORD_INVITE1 = 'https://discord.gg/sndnHgH9Ck'; // <- replace with real invite
+function markDiscordJoined1(){ sessionStorage.setItem('getkey_discord_joined','1'); }
+function clearDiscordJoined1(){ sessionStorage.removeItem('getkey_discord_joined'); }
+function hasJoinedDiscord1(){ return !!sessionStorage.getItem('getkey_discord_joined'); }
+
+// ====== TRẠNG THÁI LƯU (pass state is stored in sessionStorage)
+// Pass/confirmation is kept in sessionStorage so keys don't persist across browser sessions.
+
+// ====== SOUND HELPERS ======
+const SOUND_ENABLED_KEY = 'getkey_sound_enabled';
+let audioCtx = null;
+function isSoundEnabled(){ return localStorage.getItem(SOUND_ENABLED_KEY) === '1'; }
+function setSoundEnabled(v){ localStorage.setItem(SOUND_ENABLED_KEY, v ? '1' : '0'); updateSoundButton(); }
+function updateSoundButton(){ const b = document.getElementById('toggleSound'); if(!b) return; b.textContent = isSoundEnabled() ? 'Âm thanh: Bật' : 'Âm thanh: Tắt'; }
+function ensureAudioContext(){ if(!audioCtx){ try{ audioCtx = new (window.AudioContext || window.webkitAudioContext)(); }catch(e){ audioCtx = null; } } return audioCtx; }
+function playSuccessSound(){ if(!isSoundEnabled()) return; const ac = ensureAudioContext(); if(!ac) return; try{ if(ac.state === 'suspended') ac.resume().catch(()=>{}); const o = ac.createOscillator(); const g = ac.createGain(); o.type = 'sine'; o.frequency.value = 880; g.gain.value = 0; o.connect(g); g.connect(ac.destination); const t = ac.currentTime; g.gain.linearRampToValueAtTime(0.12, t + 0.01); g.gain.linearRampToValueAtTime(0.0001, t + 0.3); o.start(t); o.stop(t + 0.31); }catch(e){ console.warn('playSuccessSound failed', e); } }
+
+// ====== IP VALIDATION ======
+let currentIP = null;
+async function fetchIP() {
+  try {
+    if(currentIP) return currentIP;
+    const response = await fetch(IP_SERVICE_URL);
+    const data = await response.json();
+    currentIP = data.ip;
+    return currentIP;
+  } catch(e) {
+    console.warn('IP fetch failed', e);
+    return null;
+  }
+}
+
+function bindKeyToIP(key, ip) {
+  localStorage.setItem(`getkey_ip_${key}`, ip);
+}
+
+function getKeyIP(key) {
+  return localStorage.getItem(`getkey_ip_${key}`);
+}
+
+function clearKeyIP(key) {
+  localStorage.removeItem(`getkey_ip_${key}`);
+}
+
+async function validateKeyIP(key) {
+  const ip = await fetchIP();
+  if(!ip) return false;
+  const storedIP = getKeyIP(key);
+  return storedIP === ip;
+}
+
+// ====== BACKGROUND MUSIC ======
+BG_MUSIC_URL = 'https://raw.githubusercontent.com/TRANDUYTHINH/muiscweb/main/bg-music.mp3.mp3';
+const MUSIC_ENABLED_KEY = 'bg-music.mp3';
+let bgAudio = null;
+function isMusicEnabled(){ return localStorage.getItem(MUSIC_ENABLED_KEY) === '1'; }
+function setMusicEnabled(v){ localStorage.setItem(MUSIC_ENABLED_KEY, v ? '1' : '0'); updateMusicButton(); if(v) playBgMusic(); else pauseBgMusic(); }
+function updateMusicButton(){ const b = document.getElementById('toggleMusic'); if(!b) return; b.textContent = isMusicEnabled() ? 'Nhạc nền: Bật' : 'Nhạc nền: Tắt'; }
+function ensureBgAudio(){ if(!bgAudio){ try{ bgAudio = new Audio(BG_MUSIC_URL); bgAudio.loop = true; bgAudio.preload = 'auto'; bgAudio.volume = 0.25; }catch(e){ bgAudio = null; } } return bgAudio; }
+function playBgMusic(){ const a = ensureBgAudio(); if(!a) return; // try to resume audio context if present
+  try{ const p = a.play(); if(p && p.catch) p.catch(()=>{}); }catch(e){}
+}
+function pauseBgMusic(){ if(!bgAudio) return; try{ bgAudio.pause(); bgAudio.currentTime = 0; }catch(e){} }
+
+// ====== PASS TOKEN (prevent stale key showing)
+function genToken(){ return Math.random().toString(36).slice(2,12); }
+function markPassed(){
+  const t = String(now());
+  localStorage.setItem('getkey_passed_at', t);
+  const token = genToken();
+  localStorage.setItem('getkey_pass_token', token);
+  return token;
+}
+function clearPassed(){ localStorage.removeItem('getkey_passed_at'); localStorage.removeItem('getkey_pass_token'); }
+function getPassToken(){ return localStorage.getItem('getkey_pass_token'); }
+
+// Update saveKey to attach the current pass token to the stored key
+function saveKey(k, exp, token){
+  localStorage.setItem('getkey_value', k);
+  localStorage.setItem('getkey_expires', String(exp));
+  if(token) localStorage.setItem('getkey_pass_token', token);
+  // also persist the pass timestamp so we can verify the key was generated during this pass
+  const passAt = sessionStorage.getItem('getkey_passed_at') || '';
+  if(passAt) localStorage.setItem('getkey_pass_at', passAt);
+}
+function readKey(){
+  const k = localStorage.getItem('getkey_value');
+  const e = parseInt(localStorage.getItem('getkey_expires')||'0');
+  const t = localStorage.getItem('getkey_pass_token');
+  const pa = localStorage.getItem('getkey_pass_at');
+  return {k, e, t, pa};
+}
+function clearKey(){ localStorage.removeItem('getkey_value'); localStorage.removeItem('getkey_expires'); localStorage.removeItem('getkey_pass_token'); localStorage.removeItem('getkey_pass_at'); }
+
+// ====== HIỂN THỊ KEY ======
+async function showKey(){
+  // Only display key if the user actually passed the link and tokens match
+  if(!hasPassed()){
+    // If a key is present but user didn't pass, clear it to avoid showing stale keys
+    const {k} = readKey();
+    if(k) { clearKey(); clearKeyIP(k); }
+    keyArea.style.display = 'none';
+    return false;
+  }
+  const {k, e, t} = readKey();
+  const currentToken = getPassToken();
+  const storedPassAt = readKey().pa;
+  const currentPassAt = sessionStorage.getItem('getkey_passed_at');
+  
+  // tokens must exist and match
+  if(!t || !currentToken || t !== currentToken){
+    // mismatch — clear key to be safe
+    if(k) { clearKey(); clearKeyIP(k); }
+    keyArea.style.display = 'none';
+    return false;
+  }
+  
+  // pass timestamp must match the current session pass timestamp
+  if(!storedPassAt || !currentPassAt || storedPassAt !== currentPassAt){
+    if(k) { clearKey(); clearKeyIP(k); }
+    keyArea.style.display = 'none';
+    return false;
+  }
+
+  // validate IP binding
+  const validIP = await validateKeyIP(k);
+  if(k && !validIP) {
+    clearKey(); 
+    clearKeyIP(k);
+    keyArea.style.display = 'none';
+    setStatus('Key này đã được sử dụng trên IP khác');
+    return false;
+  }
+
+  if(k && e > now()){
+    // bind key to current IP if not already bound
+    const ip = await fetchIP();
+    if(ip && !getKeyIP(k)) {
+      bindKeyToIP(k, ip);
+    }
+    
+    keyArea.style.display = 'block';
+    keyValue.textContent = k;
+    startCountdown(e);
+    setStatus('Key Của Bạn TDT đang hoạt động');
+    try{ playSuccessSound(); }catch(e){}
+    return true;
+  }
+  keyArea.style.display = 'none';
+  return false;
+}
+
+function startCountdown(expiresAt){
+  stopCountdown();
+  const tick = ()=>{
+    const ms = expiresAt - now();
+    if(ms <= 0){
+      stopCountdown();
+      clearKey();
+      clearPassed();
+      keyArea.style.display = 'none';
+      setStatus('Key đã hết hạn cần vượt link TDT lại');
+      return;
+    }
+    const m = Math.floor(ms/60000); const s = Math.floor((ms%60000)/1000);
+    countdownEl.textContent = 'Thời gian còn lại: '+String(m).padStart(2,'0')+':'+String(s).padStart(2,'0');
+  };
+  tick();
+  timer = setInterval(tick, 1000);
+}
+function stopCountdown(){ if(timer) clearInterval(timer); timer = null; }
+
+// ====== ĐIỀU HƯỚNG ======
+function render(){
+  const hash = location.hash || '';
+  if(hash === '#go'){
+    // Trang trung gian
+    homeView.style.display = 'none';
+    goView.style.display = 'block';
+
+    // Chỉ mở link 1 lần mỗi lượt
+    if(!sessionStorage.getItem('getkey_go_opened')){
+      sessionStorage.setItem('getkey_go_opened','1');
+      window.open(TARGET_LINK, '_blank');
+    }
+
+    // Đếm ngược rồi quay về và đánh dấu Passed
+    let left = GO_DELAY_SEC;
+    goCountdown.textContent = left;
+    goTimer && clearInterval(goTimer);
+    goTimer = setInterval(()=>{
+      left--; goCountdown.textContent = left;
+      if(left <= 0){
+        clearInterval(goTimer);
+        const token = markPassed();
+        // Quay về trang chính và tự hiện key
+        location.hash = '';
+        const exp = now() + KEY_DURATION;
+        const k = genKey();
+        saveKey(k, exp, token);
+        // bind to IP immediately
+        fetchIP().then(ip => {
+          if(ip) bindKeyToIP(k, ip);
+        });
+        // Tránh query string cũ
+        setRoute('');
+        // Ensure key is shown even if render() hasn't run yet
+        requestAnimationFrame(()=>{
+          homeView.style.display = 'block';
+          goView.style.display = 'none';
+          // Directly display keyArea to avoid needing user interaction
+          keyArea.style.display = 'block';
+          keyValue.textContent = k;
+          startCountdown(exp);
+          setStatus('Key Của Bạn TDT đang hoạt động');
+          // Update route/render state
+          render();
+        });
+      }
+    }, 1000);
+
+    backNowBtn.onclick = ()=>{
+      clearInterval(goTimer);
+      const token = markPassed();
+      location.hash = '';
+      const exp = now() + KEY_DURATION; const k = genKey(); saveKey(k, exp, token);
+      requestAnimationFrame(()=>{ 
+        homeView.style.display='block'; goView.style.display='none';
+        // show key immediately
+        const r = readKey();
+        if(r.k){ keyArea.style.display='block'; keyValue.textContent = r.k; startCountdown(exp); setStatus('Key Của Bạn TDT đang hoạt động'); }
+        render();
+      });
+    };
+  }else{
+    // Trang chính
+    homeView.style.display = 'block';
+    goView.style.display = 'none';
+    // Nếu có key còn hạn thì hiện, nếu không thì cập nhật trạng thái
+    showKey().then(shown => {
+      if(!shown) {
+        setStatus(hasPassed()? 'Đã vượt link — nhấn Vượt link để nhận key mới' : 'Chưa vượt link');
+      }
+    });
+    // Discord status and handler
+    const jdBtn = document.getElementById('joinDiscord');
+    const dsEl = document.getElementById('discordStatus');
+    if(dsEl) dsEl.textContent = hasJoinedDiscord()? 'Đã join Discord (phiên này)' : 'Chưa join Discord';
+    if(jdBtn) jdBtn.onclick = ()=>{ window.open(DISCORD_INVITE, '_blank'); markDiscordJoined(); if(dsEl) dsEl.textContent = 'Đã join Discord (phiên này)'; };
+  // Sound toggle
+  updateSoundButton();
+  const sndBtn = document.getElementById('toggleSound');
+  if(sndBtn) sndBtn.onclick = ()=>{ setSoundEnabled(!isSoundEnabled()); };
+  // Music toggle
+  updateMusicButton();
+  const musBtn = document.getElementById('toggleMusic');
+  if(musBtn) musBtn.onclick = ()=>{ setMusicEnabled(!isMusicEnabled()); };
+  // auto-start music if enabled (will require user interaction in many browsers)
+  if(isMusicEnabled()) playBgMusic();
+    // Cập nhật link chia sẻ
+    const share = location.origin + location.pathname + '#go';
+    if(shareUrlEl) shareUrlEl.textContent = share;
+    copyShareBtn.onclick = ()=> navigator.clipboard.writeText(share).then(()=> alert('Đã sao chép link chia sẻ'));
+    const resetBtn = document.getElementById('resetStorage');
+    if(resetBtn) resetBtn.onclick = ()=>{ clearKey(); clearPassed(); alert('Đã reset localStorage cho GetKey'); render(); };
+  }
+}
+
+window.addEventListener('hashchange', render);
+render();
+</script>
+</body>
+</html>
